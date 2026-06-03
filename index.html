@@ -617,7 +617,7 @@
     <div class="stat-value" id="stat-total">—</div>
   </div>
   <div class="stat-box">
-    <div class="stat-label">On Lighter</div>
+    <div class="stat-label">On Lighter <span id="lighter-market-count" style="font-size:10px;color:var(--text3);font-family:var(--font-mono);font-weight:400;"></span></div>
     <div class="stat-value green" id="stat-lighter">—</div>
   </div>
   <div class="stat-box">
@@ -684,16 +684,9 @@
 
 <script>
   // ─── CONFIG ───────────────────────────────────────────────
-  const LIGHTER_MARKETS = new Set([
-    'BTC','ETH','SOL','ARB','OP','AVAX','MATIC','LINK','UNI','AAVE',
-    'LIT','WIF','PEPE','DOGE','ADA','DOT','ATOM','TIA','BLUR','CRV',
-    'GMX','GRT','IMX','INJ','JTO','JUP','MANTA','NEAR','ORDI','PENDLE',
-    'PYTH','SEI','SNX','STX','SUI','SUPER','SUSHI','VELO','W','WLD',
-    'XRP','ZEC','ZRX','COMP','YFI','MEME','BONK','BOME','WEN','APT',
-    'FTM','FIL','LDO','ROSE','RNDR','SAND','SHIB','STRK','HYPE','ENA',
-    'EIGEN','MEW','POPCAT','MOG','PNUT','ACT','GOAT','AI16Z','VIRTUAL',
-    'FARTCOIN','ZEN','TAO','IO','NOT','DOGS','HMSTR','CATI','MAJOR'
-  ]);
+  // Lighter markets fetched live from API — no hardcoded list
+  let LIGHTER_MARKETS = new Set();
+  let lighterMarketsLoaded = false;
 
   const BYBIT_FEE = 0.055;
   let allCoins = [];
@@ -703,7 +696,50 @@
   // ─── UTILS ────────────────────────────────────────────────
   function isOnLighter(symbol) {
     const base = symbol.replace(/USDT$|USDC$|PERP$/, '');
-    return LIGHTER_MARKETS.has(base);
+    return LIGHTER_MARKETS.has(base.toUpperCase());
+  }
+
+  // Fetch all active markets from Lighter API dynamically
+  async function fetchLighterMarkets() {
+    try {
+      const resp = await fetch(
+        'https://mainnet.zklighter.elliot.ai/api/v1/orderBooks',
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (!resp.ok) throw new Error('status ' + resp.status);
+      const data = await resp.json();
+      // Response: { order_books: [ { market_symbol: "BTC-USDC", ... }, ... ] }
+      const books = data.order_books || data.orderBooks || data || [];
+      const markets = new Set();
+      const arr = Array.isArray(books) ? books : Object.values(books);
+      arr.forEach(m => {
+        // market_symbol format: "BTC-USDC" or "MRVL-USDC"
+        const sym = m.market_symbol || m.symbol || m.base_token || '';
+        const base = sym.split('-')[0].split('/')[0].toUpperCase();
+        if (base) markets.add(base);
+      });
+      if (markets.size > 0) {
+        LIGHTER_MARKETS = markets;
+        lighterMarketsLoaded = true;
+        console.log('Lighter markets loaded:', [...markets].sort().join(', '));
+        document.getElementById('lighter-market-count').textContent = markets.size + ' markets';
+      }
+    } catch (e) {
+      console.warn('Could not fetch Lighter markets:', e.message);
+      // Fallback to known list if API fails
+      LIGHTER_MARKETS = new Set([
+        'BTC','ETH','SOL','ARB','OP','AVAX','MATIC','LINK','UNI','AAVE',
+        'LIT','WIF','PEPE','DOGE','ADA','DOT','ATOM','TIA','CRV',
+        'GMX','GRT','IMX','INJ','JTO','JUP','NEAR','ORDI','PENDLE',
+        'PYTH','SEI','SNX','STX','SUI','SUPER','SUSHI','W','WLD',
+        'XRP','ZEC','COMP','BONK','APT','FTM','FIL','LDO','STRK',
+        'HYPE','ENA','EIGEN','POPCAT','PNUT','GOAT','AI16Z','VIRTUAL',
+        'TAO','NOT','MRVL','NVDA','TSLA','AAPL','AMZN','META','GOOGL',
+        'DOLO','STBL','BCH','TRX','TIA','ZEN','RENDER','FARTCOIN'
+      ]);
+      lighterMarketsLoaded = true;
+      document.getElementById('lighter-market-count').textContent = 'fallback list';
+    }
   }
 
   function baseSymbol(symbol) {
@@ -983,8 +1019,11 @@
   }
 
   // ─── INIT ─────────────────────────────────────────────────
-  loadData();
-  refreshInterval = setInterval(loadData, 60000);
+  // Fetch Lighter markets first, then load Bybit data
+  fetchLighterMarkets().then(() => {
+    loadData();
+    refreshInterval = setInterval(loadData, 60000);
+  });
 </script>
 
 </body>
